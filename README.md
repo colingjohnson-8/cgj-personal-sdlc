@@ -14,6 +14,9 @@ way back when things broke. Everything here exists so that can't happen again.
 | `CLAUDE.md` | Standing brief Claude Code reads in this repo |
 | `.githooks/pre-push` | Blocks pushes to `main`, force-pushes, and badly named branches |
 | `.claude/settings.json` + `.claude/hooks/` | Permission rules and a PreToolUse hook that blocks destructive commands (Bash **and PowerShell**) |
+| `scripts/new-project.ps1` | One command creates a new GitHub repo with all of this in place, see below |
+| `project-template/` | Files every new project gets (CLAUDE.md with a Data & state section, .gitignore, REVERT.md) |
+| `setup/ruleset-protect-main.json` | GitHub ruleset: PR required, no force-push or deletion, squash only |
 | `scripts/worktree.sh`, `scripts/cleanup-merged-branches.sh` | Safe worktree and branch cleanup (squash-merge aware) |
 | `templates/` | Kickoff header, REVERT plan, retrospective, decision log |
 | `.github/pull_request_template.md` | PR checklist: evidence, negative control, rollback |
@@ -36,6 +39,17 @@ way back when things broke. Everything here exists so that can't happen again.
 10. Clean up and log one lesson in `lessons/LESSONS.md`
 
 **Roll back:** for the fast path, redeploy the last good tag. For the clean path, `git revert <sha>` on a branch, then open a PR. Never use `reset` or force-push on `main`.
+
+## Start a new project
+
+```powershell
+.\scripts\new-project.ps1 -Name my-project [-Private] [-Description "..."]
+```
+
+This creates the repo (refusing if it already exists or the target is on Google Drive), copies the guardrails
+and template onto `chore/initial-import`, wires up the hooks, runs the guard self-test, and adds the
+`protect-main` ruleset. Private repos need GitHub Pro for the ruleset; until then the local hook still guards `main`.
+It doesn't push: fill in CLAUDE.md, then push and open the first PR.
 
 ## Set up a fresh clone
 
