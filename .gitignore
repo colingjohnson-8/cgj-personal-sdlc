@@ -1,0 +1,23 @@
+# Secrets: keep real values local. Commit only .env.example.
+.env
+.env.*
+!.env.example
+*.pem
+
+# Claude Code personal/local overrides
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node
+node_modules/
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/*
+!.vscode/extensions.json

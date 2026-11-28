@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# pre-push — client-side git guardrail (playbook ch. 02, 05, 09).
+#
+# Blocks, for every branch ref being pushed:
+#   1. pushes to (or deletes of) protected branches         playbook.protectedBranches  (default: "main master")
+#   2. non-fast-forward pushes (force-push / rewritten history)
+#   3. branch names that don't match the naming regex       playbook.branchPattern      (default below)
+#   4. optional: changes to "frozen" paths from an ownership map
+#        map file:  $OWNERSHIP_MAP, else playbook.ownershipMap (path relative to repo root); needs jq
+#        bypass:    PLAYBOOK_ALLOW_FROZEN=1 git push ...   (for the integrator, deliberately)
+#        what counts: the branch's whole diff against its merge-base with <remote>/<base>, so
+#        merge commits are included and a rename counts as delete + add (moving a file OUT of
+#        the frozen zone is caught too). Base = playbook.baseBranch, else the first protected
+#        branch that exists on the remote. A branch that touches a frozen path is flagged on
+#        every push until it merges or reverts the change. With no base on the remote, it falls
+#        back to every file touched by commits the remote doesn't have yet.
+# Tags and other non-branch refs are not checked.
+#
+# Install for every clone and worktree of a repo:
+#   mkdir -p .githooks && cp pre-push .githooks/ && chmod +x .githooks/pre-push
+#   git config core.hooksPath .githooks
+#
+# Configure (per repo):
+#   git config playbook.protectedBranches "main release"
+#   git config playbook.branchPattern '^(feat|fix|docs|chore)/[a-z0-9._-]+$'
+#   git config playbook.ownershipMap docs/ownership-map.json
+#   git config playbook.baseBranch main
+#
+# Glob note: frozen globs are shell patterns, where '*' also matches '/', so 'contracts/**' and
+# 'contracts/*' both cover everything under contracts/.
+#
+# This is a client-side hook: `git push --no-verify` skips it. Pair it with server-side branch
+# protection; this hook is the fast, friendly first line, not the only one.
+#
+# Git calls this hook as:  pre-push <remote-name> <remote-url>
+# with lines on stdin:      <local-ref> <local-sha> <remote-ref> <remote-sha>
+# `pre-push --help` prints this header.
+
+case "${1:-}" in -h|--help) sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+
+set -euo pipefail
+
+remote_name="${1:-origin}"
+
+DEFAULT_PATTERN='^[a-z0-9._-]+/(feat|fix|docs|chore|refactor|test|spike)/[a-z0-9._-]+$'
+protected="$(git config --get playbook.protectedBranches || echo 'main master')"
+pattern="$(git config --get playbook.branchPattern || echo "$DEFAULT_PATTERN")"
+map="${OWNERSHIP_MAP:-$(git config --get playbook.ownershipMap || true)}"
+base_cfg="$(git config --get playbook.baseBranch || true)"
+
+if [ -n "$map" ] && [ "${map#/}" = "$map" ]; then
+  map="$(git rev-parse --show-toplevel)/$map"
+fi
+
+errors=''
+fail() { errors="${errors}  ✗ $*
+"; }
+
+is_zero() { case "$1" in *[!0]*) return 1 ;; *) return 0 ;; esac; }
+
+is_protected() {
+  local b
+  for b in $protected; do [ "$1" = "$b" ] && return 0; done
+  return 1
+}
+
+FROZEN=''
+if [ -n "$map" ]; then
+  if [ ! -f "$map" ]; then
+    fail "ownership map not found: $map"
+  elif ! command -v jq >/dev/null 2>&1; then
+    fail "ownership map set but 'jq' is not installed (needed to read $map)"
+  elif ! FROZEN="$(jq -r '.zones.frozen // [] | .[]' "$map")"; then
+    fail "could not parse ownership map: $map"
+  fi
+fi
+
+base_ref=''
+if [ -n "$FROZEN" ]; then
+  for b in $base_cfg $protected; do
+    if git show-ref --verify --quiet "refs/remotes/$remote_name/$b"; then
+      base_ref="refs/remotes/$remote_name/$b"; break
+    fi
+  done
+fi
+
+# NUL-separated paths the branch at $1 changes (see "what counts" above).
+changed_paths() {
+  local mb
+  if [ -n "$base_ref" ] && mb="$(git merge-base "$base_ref" "$1")"; then
+    git diff --no-renames --name-only -z "$mb" "$1"
+  else
+    git log --format= --name-only --no-renames -m -z "$1" --not --remotes="$remote_name"
+  fi
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -n "${remote_ref:-}" ] || continue
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
+  branch="${remote_ref#refs/heads/}"
+
+  # Delete: only protected branches are refused.
+  if is_zero "$local_sha"; then
+    is_protected "$branch" && fail "refusing to delete protected branch '$branch'"
+    continue
+  fi
+
+  if is_protected "$branch"; then
+    fail "direct push to protected branch '$branch' (open a PR from a feature branch instead)"
+    continue
+  fi
+
+  if ! printf '%s\n' "$branch" | grep -Eq -- "$pattern"; then
+    fail "branch name '$branch' does not match $pattern"
+  fi
+
+  if ! is_zero "$remote_sha"; then
+    if ! git cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+      fail "'$branch' on $remote_name has commits you don't have; fetch and merge first"
+    elif ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
+      fail "non-fast-forward push to '$branch' (history rewrite / force-push). Push a new branch instead."
+    fi
+  fi
+
+  if [ -n "$FROZEN" ]; then
+    while IFS= read -r -d '' f; do
+      [ -n "$f" ] || continue
+      while IFS= read -r glob; do
+        [ -n "$glob" ] || continue
+        # shellcheck disable=SC2254
+        case "$f" in $glob)
+          if [ "${PLAYBOOK_ALLOW_FROZEN:-0}" = 1 ]; then
+            echo "pre-push: warning: '$f' is in the frozen zone ($glob); allowed by PLAYBOOK_ALLOW_FROZEN=1" >&2
+          else
+            fail "'$f' is in the frozen zone ($glob); only the integrator changes it (PLAYBOOK_ALLOW_FROZEN=1 to override)"
+          fi
+          break ;;
+        esac
+      done <<EOF
+$FROZEN
+EOF
+    done < <(changed_paths "$local_sha")
+  fi
+  : "$local_ref"   # unused, documented in the stdin protocol
+done
+
+if [ -n "$errors" ]; then
+  {
+    echo "pre-push: push blocked"
+    printf '%s' "$errors"
+    echo "See the playbook, ch. 02 (branching) and ch. 09 (guardrails)."
+  } >&2
+  exit 1
+fi
+exit 0
