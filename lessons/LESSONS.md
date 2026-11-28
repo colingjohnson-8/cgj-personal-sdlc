@@ -22,3 +22,19 @@ Format: **Symptom**, **Cause**, **Fix**, **Asset**, **Date**.
 - **Fix:** route PowerShell through the parser too, and re-scan the raw PowerShell text with `\` turned into `/` for dotenv reads.
 - **Asset:** `SHELL_TOOLS` in `.claude/hooks/block-destructive.py`, plus PowerShell `CASES` in `guard_checks/secrets.py` and `git_push.py` (79/79 self-test).
 - **Date:** 2026-11-27
+
+## L3: App data lived only in browser storage, so "moving" the app reset it
+
+- **Symptom:** after moving the Student Dashboard from a Claude design artifact toward Claude/Claude Code, updated deadlines reverted to the original import, and finished assignments showed as incomplete.
+- **Cause:** all of the app's data was in browser `localStorage` (key `sd.v2`), which belongs to one page address. A copy or a new host starts with empty storage, so the code fell back to its built-in `seed()` data. There was no export, so the edits existed only in that one browser.
+- **Fix:** rescue the data from the original browser, add export/import, and keep a versioned data snapshot. Back up data and verify the backup before any move.
+- **Asset:** a "Data & state" section in `project-template/CLAUDE.md` (where data lives, how it's backed up, back up before migrations, ask first before changing storage keys, schemas or seed data), and "Data rollback" in `project-template/docs/REVERT.md`.
+- **Date:** 2026-11-27
+
+## L4: PowerShell `-match` / `-notmatch` ignore case
+
+- **Symptom:** `new-project.ps1 -Name Bad_Name` passed the lowercase-only name check and created a real public repo.
+- **Cause:** PowerShell's `-match` and `-notmatch` are case-insensitive by default.
+- **Fix:** use `-cmatch` / `-cnotmatch` for case-sensitive checks. Found by the negative control, not by reading the code.
+- **Asset:** the name check in `scripts/new-project.ps1` uses `-cnotmatch` and cites this lesson. Always run the "must refuse" cases before trusting a script.
+- **Date:** 2026-11-27
