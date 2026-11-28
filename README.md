@@ -18,6 +18,7 @@ way back when things broke. Everything here exists so that can't happen again.
 | `templates/` | Kickoff header, REVERT plan, retrospective, decision log |
 | `.github/pull_request_template.md` | PR checklist: evidence, negative control, rollback |
 | `lessons/LESSONS.md` | The one home for durable lessons |
+| `playbook/` | The full Agentic SDLC Playbook (chapters 00–11), unmodified reference copy |
 | `setup/laptop.md` | How this Windows laptop is set up, to rebuild it from scratch |
 | `user-claude/settings.json` | Versioned copy of my user-level `~/.claude/settings.json` |
 
@@ -47,7 +48,9 @@ python .claude/hooks/block-destructive.py --self-test
 ## Credits
 
 The pre-push hook, worktree/cleanup scripts, guard hooks, and templates are adapted from the
-*Agentic SDLC Playbook* (shared with me privately; its chapters aren't included here). Local changes:
+*Agentic SDLC Playbook*. Its author shared it with me and allows it to be posted publicly. The full,
+unmodified playbook is in [`playbook/`](playbook/README.md); start with
+[core principles](playbook/00-core-principles.md). Local changes to the copies at the repo root:
 - PowerShell support in the guard hook;
 - `type/topic` branch names for solo work;
 - a slimmer PR template.

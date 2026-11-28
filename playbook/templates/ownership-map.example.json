@@ -1,0 +1,23 @@
+{
+  "$comment": "Ownership map for parallel work (playbook ch. 05 §4). Zones: owned | shared | frozen | hot. The pre-push hook blocks pushes that change any path matching a 'frozen' glob unless PLAYBOOK_ALLOW_FROZEN=1. Globs are shell-style, matched against repo-relative paths.",
+  "integrator": "integrator",
+  "zones": {
+    "frozen": [
+      "contracts/**",
+      "docs/CONTRACT.md"
+    ],
+    "hot": [
+      "package-lock.json",
+      "src/routes/index.ts"
+    ],
+    "shared": [
+      "src/shared/**",
+      "config/**"
+    ]
+  },
+  "owned": {
+    "track-a": ["src/data/**", "tests/data/**"],
+    "track-b": ["src/service/**", "tests/service/**"],
+    "track-ui": ["src/ui/**", "tests/ui/**"]
+  }
+}
